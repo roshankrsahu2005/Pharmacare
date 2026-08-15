@@ -1,13 +1,13 @@
 // 1. Gallery Category Filter
-function filterGallery(category) {
+function filterGallery(category, evt) {
     const items = document.querySelectorAll('.gallery-item');
     const buttons = document.querySelectorAll('.filter-btn');
 
     buttons.forEach(btn => btn.classList.remove('active'));
-    
-    const clickEvent = window.event || (typeof event !== 'undefined' ? event : null);
-    if (clickEvent && clickEvent.currentTarget) {
-        clickEvent.currentTarget.classList.add('active');
+
+    const targetEvent = evt || (typeof event !== 'undefined' ? event : null);
+    if (targetEvent && targetEvent.currentTarget) {
+        targetEvent.currentTarget.classList.add('active');
     } else {
         buttons.forEach(btn => {
             if (btn.getAttribute('onclick') && btn.getAttribute('onclick').includes(category)) {

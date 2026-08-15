@@ -261,30 +261,35 @@ document.addEventListener('DOMContentLoaded', () => {
     const initializeDiseaseRecommendations = () => {
         const token = localStorage.getItem('pharmacare_token');
         const heading = document.querySelector('.section-heading');
-        const cards = document.querySelectorAll('.products .card');
+        const cards = document.querySelectorAll('.products .card, .products-grid-section .card');
 
         if (!token || cards.length === 0) {
             return;
         }
 
-        // Fetch user profile to check diseases
-        fetch('/api/auth/me', {
-            method: 'GET',
-            headers: {
-                'Authorization': `Bearer ${token}`
+        const getUserDiseases = () => {
+            if (token.startsWith('mock-token-')) {
+                const email = token.replace('mock-token-', '');
+                const localUsers = JSON.parse(localStorage.getItem('pharmacare_users')) || [];
+                const user = localUsers.find(u => u.email === email);
+                return Promise.resolve(user ? user.diseases : 'cough, fever');
             }
-        })
-        .then(res => {
-            if (!res.ok) throw new Error('Not logged in');
-            return res.json();
-        })
-        .then(data => {
-            const user = data.user;
-            if (!user || !user.diseases) {
-                return;
-            }
+            return fetch('/api/auth/me', {
+                method: 'GET',
+                headers: { 'Authorization': `Bearer ${token}` }
+            })
+            .then(res => {
+                if (!res.ok) throw new Error('Not logged in');
+                return res.json();
+            })
+            .then(data => (data && data.user ? data.user.diseases : ''));
+        };
 
-            const userDiseases = user.diseases.toLowerCase();
+        getUserDiseases()
+        .then(diseases => {
+            if (!diseases) return;
+
+            const userDiseases = diseases.toLowerCase();
             
             // Map product names to disease keywords
             const productMappings = {
@@ -300,10 +305,11 @@ document.addEventListener('DOMContentLoaded', () => {
             let matchCount = 0;
 
             cards.forEach(card => {
-                const productName = card.querySelector('h3').innerText.toLowerCase();
+                const titleEl = card.querySelector('h3');
+                if (!titleEl) return;
+                const productName = titleEl.innerText.toLowerCase();
                 let isRecommended = false;
 
-                // Check if any product map matches user's diseases text
                 for (const [prodKey, keywords] of Object.entries(productMappings)) {
                     if (productName.includes(prodKey)) {
                         isRecommended = keywords.some(keyword => userDiseases.includes(keyword));
@@ -313,24 +319,17 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 if (isRecommended) {
                     matchCount++;
-                    // Add badge
-                    const badge = document.createElement('span');
-                    badge.className = 'rec-badge';
-                    badge.innerHTML = '<i class="fas fa-star" style="margin-right: 4px;"></i> Recommended';
-                    badge.style.cssText = 'display: inline-block; background: #22c55e; color: white; padding: 4px 12px; border-radius: 20px; font-size: 11px; font-weight: 700; margin-bottom: 10px; text-transform: uppercase; letter-spacing: 0.5px;';
-                    
-                    // Insert badge before h3 heading
-                    const h3 = card.querySelector('h3');
-                    h3.parentNode.insertBefore(badge, h3);
-
-                    // Style the card to highlight it
-                    card.style.borderColor = '#22c55e';
-                    card.style.boxShadow = '0 10px 25px -5px rgba(34, 197, 94, 0.15), 0 8px 10px -6px rgba(34, 197, 94, 0.15)';
-                    
-                    // Add a tiny container shift to move recommended cards first
-                    card.style.order = '-1';
-                } else {
-                    card.style.opacity = '0.85';
+                    if (!card.querySelector('.rec-badge')) {
+                        const badge = document.createElement('span');
+                        badge.className = 'rec-badge';
+                        badge.innerHTML = '<i class="fas fa-star" style="margin-right: 4px;"></i> Recommended';
+                        badge.style.cssText = 'display: inline-block; background: #22c55e; color: white; padding: 4px 12px; border-radius: 20px; font-size: 11px; font-weight: 700; margin-bottom: 10px; text-transform: uppercase; letter-spacing: 0.5px;';
+                        
+                        titleEl.parentNode.insertBefore(badge, titleEl);
+                        card.style.borderColor = '#22c55e';
+                        card.style.boxShadow = '0 10px 25px -5px rgba(34, 197, 94, 0.15), 0 8px 10px -6px rgba(34, 197, 94, 0.15)';
+                        card.style.order = '-1';
+                    }
                 }
             });
 
@@ -339,7 +338,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         })
         .catch(err => {
-            console.log("Not logged in or failed to fetch diseases:", err.message);
+            console.log("Failed to fetch diseases for recommendations:", err.message);
         });
     };
 

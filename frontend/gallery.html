@@ -50,10 +50,10 @@
 <!-- FILTER BUTTONS -->
 <section class="gallery-filter-section">
     <div class="filter-buttons">
-        <button class="filter-btn active" onclick="filterGallery('all')">All Photos</button>
-        <button class="filter-btn" onclick="filterGallery('events')">Events</button>
-        <button class="filter-btn" onclick="filterGallery('lab')">Laboratory</button>
-        <button class="filter-btn" onclick="filterGallery('awards')">Awards</button>
+        <button class="filter-btn active" onclick="filterGallery('all', event)">All Photos</button>
+        <button class="filter-btn" onclick="filterGallery('events', event)">Events</button>
+        <button class="filter-btn" onclick="filterGallery('lab', event)">Laboratory</button>
+        <button class="filter-btn" onclick="filterGallery('awards', event)">Awards</button>
     </div>
 </section>
 
@@ -169,7 +169,6 @@
     </div>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="assets/js/global.js"></script>
 <script src="assets/js/cart.js"></script>
 <script src="./assets/js/gallery.js"></script>

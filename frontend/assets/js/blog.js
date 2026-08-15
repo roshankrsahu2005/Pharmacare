@@ -211,13 +211,13 @@ function toggleLike(element) {
 }
 
 // 5. Category Filtering Action
-function filterCategory(category) {
+function filterCategory(category, evt) {
     const buttons = document.querySelectorAll('.filter-btn');
     buttons.forEach(btn => btn.classList.remove('active'));
     
-    const clickEvent = window.event || (typeof event !== 'undefined' ? event : null);
-    if (clickEvent && clickEvent.currentTarget) {
-        clickEvent.currentTarget.classList.add('active');
+    const targetEvent = evt || (typeof event !== 'undefined' ? event : null);
+    if (targetEvent && targetEvent.currentTarget) {
+        targetEvent.currentTarget.classList.add('active');
     } else {
         buttons.forEach(btn => {
             if (btn.getAttribute('onclick') && btn.getAttribute('onclick').includes(category)) {
@@ -229,9 +229,10 @@ function filterCategory(category) {
     const articles = document.querySelectorAll('.blog-post-card');
     articles.forEach(article => {
         const pill = article.querySelector('.category-pill');
-        const pillText = pill ? pill.className.toLowerCase() : '';
+        const pillClass = pill ? pill.className.toLowerCase() : '';
+        const pillText = pill ? pill.innerText.toLowerCase() : '';
         
-        if (category === 'all' || pillText.includes(category)) {
+        if (category === 'all' || pillClass.includes(category) || pillText.includes(category)) {
             article.style.display = 'flex';
         } else {
             article.style.display = 'none';

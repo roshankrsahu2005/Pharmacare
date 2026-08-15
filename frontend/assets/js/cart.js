@@ -32,30 +32,46 @@ function toggleCart() {
     }
 }
 
+// Catalog map fallback for products when DOM card is missing
+const defaultProductCatalog = {
+    'Paracetamol Tablet': { price: 45.00, image: 'assets/images/product_paracetamol.png' },
+    'Cough Reliever Syrup': { price: 120.00, image: 'assets/images/product_cough_syrup.png' },
+    'Multivitamin Capsule': { price: 250.00, image: 'assets/images/product_multivitamin.png' },
+    'Antiseptic Healing Cream': { price: 85.00, image: 'assets/images/product_antiseptic.png' }
+};
+
 // Add item to cart
 function addToCart(productName) {
-    let price = "₹100.00";
-    let imgSrc = "assets/images/product1.jpg";
+    let foundInDom = false;
+    let priceStr = "";
+    let imgSrc = "";
 
     // Lookup details from DOM card
     const cards = document.querySelectorAll('.card');
     for (let card of cards) {
         const titleEl = card.querySelector('h3');
-        if (titleEl && titleEl.innerText.trim() === productName.trim()) {
+        if (titleEl && titleEl.innerText.trim().toLowerCase() === productName.trim().toLowerCase()) {
             const priceEl = card.querySelector('.price');
-            if (priceEl) {
-                price = priceEl.innerText.trim();
-            }
+            if (priceEl) priceStr = priceEl.innerText.trim();
             const imgEl = card.querySelector('img');
-            if (imgEl) {
-                imgSrc = imgEl.getAttribute('src');
-            }
+            if (imgEl) imgSrc = imgEl.getAttribute('src');
+            foundInDom = true;
             break;
         }
     }
 
-    // Parse price value (remove currency symbol)
-    const numericPrice = parseFloat(price.replace(/[^\d.]/g, '')) || 0.00;
+    let numericPrice = parseFloat(priceStr.replace(/[^\d.]/g, '')) || 0.00;
+
+    if (!foundInDom || numericPrice === 0) {
+        const catalogKey = Object.keys(defaultProductCatalog).find(k => k.toLowerCase() === productName.toLowerCase().trim());
+        if (catalogKey) {
+            numericPrice = defaultProductCatalog[catalogKey].price;
+            imgSrc = defaultProductCatalog[catalogKey].image;
+        } else {
+            numericPrice = numericPrice || 100.00;
+            imgSrc = imgSrc || "assets/images/product_paracetamol.png";
+        }
+    }
 
     // Check if item already in cart
     const existingIndex = cart.findIndex(item => item.name === productName);

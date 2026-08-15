@@ -1,7 +1,6 @@
 // Client Authentication and Profile Dashboard controller
 let currentUser = null;
 const tokenKey = 'pharmacare_token';
-let supabaseClient = null;
 
 document.addEventListener("DOMContentLoaded", () => {
     checkAuthState();
@@ -80,8 +79,11 @@ function displayDashboard(user) {
     if (authGate) authGate.style.display = "none";
     if (dashboardPanel) dashboardPanel.style.display = "grid";
     
-    document.getElementById("sidebarUserName").innerText = user.name;
-    document.getElementById("sidebarUserEmail").innerText = user.email;
+    const sidebarUserName = document.getElementById("sidebarUserName");
+    if (sidebarUserName) sidebarUserName.innerText = user.name || '';
+
+    const sidebarUserEmail = document.getElementById("sidebarUserEmail");
+    if (sidebarUserEmail) sidebarUserEmail.innerText = user.email || '';
     
     const sidebarDisease = document.getElementById("sidebarDiseaseBadge");
     if (sidebarDisease) {
@@ -93,9 +95,14 @@ function displayDashboard(user) {
         }
     }
     
-    document.getElementById("settingsName").value = user.name;
-    document.getElementById("settingsEmail").value = user.email;
-    document.getElementById("settingsPhone").value = user.phone;
+    const settingsName = document.getElementById("settingsName");
+    if (settingsName) settingsName.value = user.name || '';
+
+    const settingsEmail = document.getElementById("settingsEmail");
+    if (settingsEmail) settingsEmail.value = user.email || '';
+
+    const settingsPhone = document.getElementById("settingsPhone");
+    if (settingsPhone) settingsPhone.value = user.phone || '';
     
     const settingsDiseases = document.getElementById("settingsDiseases");
     if (settingsDiseases) {
@@ -104,7 +111,6 @@ function displayDashboard(user) {
     
     updateGlobalHeaderProfile(true);
     loadDashboardData();
-    initSupabaseRealtime();
 }
 
 // Switch Login/Register Tabs
@@ -285,19 +291,16 @@ function handleRegister(e) {
 
 // Handle Logout
 function handleLogout() {
-    // Unsubscribe from Supabase Realtime
-    if (supabaseClient) {
-        supabaseClient.removeAllChannels();
-        supabaseClient = null;
-    }
-
     localStorage.removeItem(tokenKey);
     currentUser = null;
     updateGlobalHeaderProfile(false);
     
     // Clear lists
-    document.getElementById("appointmentsList").innerHTML = "";
-    document.getElementById("ordersList").innerHTML = "";
+    const apts = document.getElementById("appointmentsList");
+    if (apts) apts.innerHTML = "";
+
+    const ords = document.getElementById("ordersList");
+    if (ords) ords.innerHTML = "";
     
     checkAuthState();
 }
@@ -702,51 +705,4 @@ function togglePasswordVisibility(inputId, iconEl) {
         iconEl.classList.remove("fa-eye-slash");
         iconEl.classList.add("fa-eye");
     }
-}
-
-// 7. Initialize Supabase Realtime Subscriptions for Live Dashboard Updates
-function initSupabaseRealtime() {
-    if (!currentUser) return;
-    
-    // If client is already initialized, don't recreate it
-    if (supabaseClient) return;
-
-    fetch('/api/config')
-        .then(res => res.json())
-        .then(config => {
-            if (window.supabase) {
-                supabaseClient = window.supabase.createClient(config.supabaseUrl, config.supabaseAnonKey);
-                
-                // Realtime subscription for bookings changes
-                supabaseClient
-                    .channel('public-bookings-user')
-                    .on('postgres_changes', { 
-                        event: '*', 
-                        schema: 'public', 
-                        table: 'bookings',
-                        filter: `user_id=eq.${currentUser.id}`
-                    }, (payload) => {
-                        console.log('Realtime Booking Change Received:', payload);
-                        loadDashboardData();
-                    })
-                    .subscribe();
-
-                // Realtime subscription for orders changes
-                supabaseClient
-                    .channel('public-orders-user')
-                    .on('postgres_changes', { 
-                        event: '*', 
-                        schema: 'public', 
-                        table: 'orders',
-                        filter: `user_id=eq.${currentUser.id}`
-                    }, (payload) => {
-                        console.log('Realtime Order Change Received:', payload);
-                        loadDashboardData();
-                    })
-                    .subscribe();
-            }
-        })
-        .catch(err => {
-            console.error("Failed to initialize Supabase Realtime client:", err);
-        });
 }
