@@ -28,14 +28,31 @@ function checkAuthState() {
                 name: "Demo Patient",
                 email: email,
                 phone: "9876543210",
+                address: "123 Health Ave, New Delhi",
                 diseases: "Cough, Fever"
             };
         }
         return user;
     };
 
-    if (token.startsWith('mock-token-')) {
-        const email = token.replace('mock-token-', '');
+    if (token.startsWith('supabase-token-') || token.startsWith('mock-token-')) {
+        const email = token.replace('supabase-token-', '').replace('mock-token-', '');
+        if (window.SupabaseService) {
+            window.SupabaseService.getUserProfile(email)
+                .then(user => {
+                    if (user) {
+                        currentUser = user;
+                    } else {
+                        currentUser = loadMockUser(email);
+                    }
+                    displayDashboard(currentUser);
+                })
+                .catch(() => {
+                    currentUser = loadMockUser(email);
+                    displayDashboard(currentUser);
+                });
+            return;
+        }
         currentUser = loadMockUser(email);
         displayDashboard(currentUser);
         return;
@@ -84,7 +101,62 @@ function displayDashboard(user) {
 
     const sidebarUserEmail = document.getElementById("sidebarUserEmail");
     if (sidebarUserEmail) sidebarUserEmail.innerText = user.email || '';
+
+    const profileAvatar = document.getElementById("profileAvatar");
+    if (profileAvatar) {
+        profileAvatar.innerHTML = user.profile_picture
+            ? `<img src="${user.profile_picture}" alt="${user.name || 'User'} profile picture">`
+            : '<i class="fas fa-user-circle"></i>';
+    }
+
+    const profilePictureInput = document.getElementById("profilePictureInput");
+    if (profilePictureInput && !profilePictureInput.dataset.bound) {
+        profilePictureInput.dataset.bound = 'true';
+        profilePictureInput.addEventListener('change', event => {
+            const file = event.target.files[0];
+            if (!file) return;
+            if (file.size > 5 * 1024 * 1024) {
+                alert('Please choose an image smaller than 5 MB.');
+                event.target.value = '';
+                return;
+            }
+
+            const reader = new FileReader();
+            reader.onload = () => {
+                user.profile_picture = reader.result;
+                profileAvatar.innerHTML = `<img src="${reader.result}" alt="${user.name || 'User'} profile picture">`;
+                localStorage.setItem('pharmacare_user', JSON.stringify(user));
+
+                const localUsers = JSON.parse(localStorage.getItem('pharmacare_users')) || [];
+                const userIndex = localUsers.findIndex(localUser => localUser.email === user.email);
+                if (userIndex > -1) {
+                    localUsers[userIndex].profile_picture = reader.result;
+                    localStorage.setItem('pharmacare_users', JSON.stringify(localUsers));
+                }
+            };
+            reader.readAsDataURL(file);
+        });
+    }
     
+    const userAddress = user.delivery_address || user.address || '';
+
+    try {
+        localStorage.setItem('pharmacare_user', JSON.stringify(user));
+        if (userAddress) {
+            localStorage.setItem('pharmacare_address', userAddress);
+        }
+    } catch (e) {}
+
+    const sidebarAddress = document.getElementById("sidebarAddressBadge");
+    if (sidebarAddress) {
+        if (userAddress) {
+            sidebarAddress.innerHTML = `<i class="fas fa-map-marker-alt" style="margin-right: 4px;"></i> ${userAddress}`;
+            sidebarAddress.style.display = "block";
+        } else {
+            sidebarAddress.style.display = "none";
+        }
+    }
+
     const sidebarDisease = document.getElementById("sidebarDiseaseBadge");
     if (sidebarDisease) {
         if (user.diseases) {
@@ -104,6 +176,11 @@ function displayDashboard(user) {
     const settingsPhone = document.getElementById("settingsPhone");
     if (settingsPhone) settingsPhone.value = user.phone || '';
     
+    const settingsAddress = document.getElementById("settingsAddress");
+    if (settingsAddress) {
+        settingsAddress.value = userAddress;
+    }
+    
     const settingsDiseases = document.getElementById("settingsDiseases");
     if (settingsDiseases) {
         settingsDiseases.value = user.diseases || '';
@@ -111,6 +188,20 @@ function displayDashboard(user) {
     
     updateGlobalHeaderProfile(true);
     loadDashboardData();
+
+    if (typeof window.subscribeToRealtimeUpdates === 'function' && !window.hasSubscribedRealtime) {
+        window.hasSubscribedRealtime = true;
+        window.subscribeToRealtimeUpdates(
+            (bookingPayload) => {
+                console.log("Realtime: Refreshing appointment dashboard data...");
+                loadDashboardData();
+            },
+            (orderPayload) => {
+                console.log("Realtime: Refreshing order dashboard data...");
+                loadDashboardData();
+            }
+        );
+    }
 }
 
 // Switch Login/Register Tabs
@@ -179,6 +270,28 @@ function handleLogin(e) {
 
     errorEl.innerText = "";
 
+    const loginWithSupabaseOrLocal = async () => {
+        if (window.SupabaseService) {
+            try {
+                const user = await window.SupabaseService.loginUser(email, password);
+                localStorage.setItem(tokenKey, 'supabase-token-' + email);
+                currentUser = user;
+                checkAuthState();
+                return;
+            } catch (supaErr) {
+                console.warn("Supabase direct login note:", supaErr.message);
+            }
+        }
+        const localUsers = JSON.parse(localStorage.getItem('pharmacare_users')) || [];
+        const matched = localUsers.find(u => u.email === email && u.password === password);
+        if (matched || email === "demo@pharmacare.com") {
+            localStorage.setItem(tokenKey, 'mock-token-' + email);
+            checkAuthState();
+        } else {
+            errorEl.innerText = "Invalid email or password.";
+        }
+    };
+
     fetch('/api/auth/login', {
         method: 'POST',
         headers: {
@@ -188,15 +301,8 @@ function handleLogin(e) {
     })
     .then(res => {
         if (res.status === 404 || res.status === 502 || res.status === 503) {
-            const localUsers = JSON.parse(localStorage.getItem('pharmacare_users')) || [];
-            const matched = localUsers.find(u => u.email === email && u.password === password);
-            if (matched || email === "demo@pharmacare.com") {
-                localStorage.setItem(tokenKey, 'mock-token-' + email);
-                checkAuthState();
-                return null;
-            } else {
-                throw new Error("Invalid credentials or user not registered locally.");
-            }
+            loginWithSupabaseOrLocal();
+            return null;
         }
         return res.json().then(data => ({ status: res.status, data }));
     })
@@ -209,14 +315,7 @@ function handleLogin(e) {
         checkAuthState();
     })
     .catch(err => {
-        const localUsers = JSON.parse(localStorage.getItem('pharmacare_users')) || [];
-        const matched = localUsers.find(u => u.email === email && u.password === password);
-        if (matched || email === "demo@pharmacare.com") {
-            localStorage.setItem(tokenKey, 'mock-token-' + email);
-            checkAuthState();
-        } else {
-            errorEl.innerText = err.message || "Network offline. Register locally first.";
-        }
+        loginWithSupabaseOrLocal();
     });
 }
 
@@ -227,6 +326,8 @@ function handleRegister(e) {
     const email = document.getElementById("regEmail").value.trim();
     const phone = document.getElementById("regPhone").value.trim();
     const password = document.getElementById("regPassword").value;
+    const addressInput = document.getElementById("regAddress");
+    const address = addressInput ? addressInput.value.trim() : "";
     const diseasesInput = document.getElementById("regDiseases");
     const diseases = diseasesInput ? diseasesInput.value.trim() : "";
     const errorEl = document.getElementById("registerError");
@@ -252,10 +353,33 @@ function handleRegister(e) {
         if (exists) {
             throw new Error("Email already registered locally.");
         }
-        localUsers.push({ name, email, phone, password, diseases });
+        localUsers.push({ name, email, phone, address, password, diseases });
         localStorage.setItem('pharmacare_users', JSON.stringify(localUsers));
         localStorage.setItem(tokenKey, 'mock-token-' + email);
         checkAuthState();
+    };
+
+    const registerWithSupabaseOrLocal = async () => {
+        if (window.SupabaseService) {
+            try {
+                const newUser = await window.SupabaseService.registerUser({ name, email, phone, address, password, diseases });
+                localStorage.setItem(tokenKey, 'supabase-token-' + email);
+                currentUser = newUser;
+                checkAuthState();
+                return;
+            } catch (supaErr) {
+                console.warn("Supabase register error:", supaErr.message);
+                if (supaErr.message.includes("already registered")) {
+                    errorEl.innerText = supaErr.message;
+                    return;
+                }
+            }
+        }
+        try {
+            registerLocally();
+        } catch (localErr) {
+            errorEl.innerText = localErr.message;
+        }
     };
 
     fetch('/api/auth/register', {
@@ -263,11 +387,11 @@ function handleRegister(e) {
         headers: {
             'Content-Type': 'application/json'
         },
-        body: JSON.stringify({ name, email, phone, password, diseases })
+        body: JSON.stringify({ name, email, phone, address, password, diseases })
     })
     .then(res => {
         if (res.status === 404 || res.status === 502 || res.status === 503) {
-            registerLocally();
+            registerWithSupabaseOrLocal();
             return null;
         }
         return res.json().then(data => ({ status: res.status, data }));
@@ -281,11 +405,7 @@ function handleRegister(e) {
         checkAuthState();
     })
     .catch(err => {
-        try {
-            registerLocally();
-        } catch (localErr) {
-            errorEl.innerText = localErr.message;
-        }
+        registerWithSupabaseOrLocal();
     });
 }
 
@@ -311,6 +431,8 @@ function handleUpdateProfile(e) {
     const name = document.getElementById("settingsName").value.trim();
     const phone = document.getElementById("settingsPhone").value.trim();
     const password = document.getElementById("settingsPassword").value;
+    const addressInput = document.getElementById("settingsAddress");
+    const address = addressInput ? addressInput.value.trim() : "";
     const diseasesInput = document.getElementById("settingsDiseases");
     const diseases = diseasesInput ? diseasesInput.value.trim() : "";
     const errorEl = document.getElementById("settingsError");
@@ -327,7 +449,7 @@ function handleUpdateProfile(e) {
         return;
     }
 
-    const payload = { name, phone, diseases };
+    const payload = { name, phone, address, diseases };
     if (password) {
         if (password.length < 6) {
             errorEl.innerText = "New password must be at least 6 characters.";
@@ -341,7 +463,7 @@ function handleUpdateProfile(e) {
     const updateLocally = () => {
         const localUsers = JSON.parse(localStorage.getItem('pharmacare_users')) || [];
         const index = localUsers.findIndex(u => u.email === currentUser.email);
-        const updatedUser = { ...currentUser, name, phone, diseases };
+        const updatedUser = { ...currentUser, name, phone, address, diseases };
         if (password) {
             updatedUser.password = password;
         }
@@ -359,8 +481,25 @@ function handleUpdateProfile(e) {
         setTimeout(() => { successEl.style.display = "none"; }, 3000);
     };
 
-    if (token.startsWith('mock-token-')) {
+    const updateWithSupabaseOrLocal = async () => {
+        if (window.SupabaseService && currentUser && currentUser.email) {
+            try {
+                await window.SupabaseService.updateUserProfile(currentUser.email, payload);
+                currentUser = { ...currentUser, ...payload };
+                successEl.style.display = "block";
+                document.getElementById("settingsPassword").value = "";
+                displayDashboard(currentUser);
+                setTimeout(() => { successEl.style.display = "none"; }, 3000);
+                return;
+            } catch (supaErr) {
+                console.warn("Supabase profile update note:", supaErr.message);
+            }
+        }
         updateLocally();
+    };
+
+    if (token && (token.startsWith('mock-token-') || token.startsWith('supabase-token-'))) {
+        updateWithSupabaseOrLocal();
         return;
     }
 
@@ -374,7 +513,7 @@ function handleUpdateProfile(e) {
     })
     .then(res => {
         if (res.status === 404 || res.status === 502 || res.status === 503) {
-            updateLocally();
+            updateWithSupabaseOrLocal();
             return null;
         }
         return res.json().then(data => ({ status: res.status, data }));
@@ -390,7 +529,7 @@ function handleUpdateProfile(e) {
         setTimeout(() => { successEl.style.display = "none"; }, 3000);
     })
     .catch(err => {
-        updateLocally();
+        updateWithSupabaseOrLocal();
     });
 }
 
@@ -407,8 +546,23 @@ function loadDashboardData() {
         renderOrders(localOrders);
     };
 
-    if (token.startsWith('mock-token-')) {
+    const loadSupabaseOrLocalData = async () => {
+        if (window.SupabaseService && currentUser) {
+            try {
+                const bookings = await window.SupabaseService.getUserBookings(currentUser.email, currentUser.phone);
+                const orders = await window.SupabaseService.getUserOrders();
+                renderAppointments(bookings.length > 0 ? bookings : (JSON.parse(localStorage.getItem('pharmacare_bookings')) || []));
+                renderOrders(orders.length > 0 ? orders : (JSON.parse(localStorage.getItem('pharmacare_orders')) || []));
+                return;
+            } catch (e) {
+                console.warn("Supabase loadDashboardData fallback:", e);
+            }
+        }
         loadLocalData();
+    };
+
+    if (token && (token.startsWith('mock-token-') || token.startsWith('supabase-token-'))) {
+        loadSupabaseOrLocalData();
         return;
     }
 
@@ -418,8 +572,8 @@ function loadDashboardData() {
     })
     .then(res => {
         if (res.status === 404) {
-            loadLocalData();
-            throw new Error("Local mode active");
+            loadSupabaseOrLocalData();
+            throw new Error("Local/Supabase mode active");
         }
         return res.json();
     })
@@ -427,8 +581,7 @@ function loadDashboardData() {
         if (data) renderAppointments(data.bookings);
     })
     .catch(err => {
-        console.warn("Loading local appointments due to:", err.message);
-        loadLocalData();
+        loadSupabaseOrLocalData();
     });
 
     // 2. Fetch orders
@@ -443,8 +596,7 @@ function loadDashboardData() {
         if (data) renderOrders(data.orders);
     })
     .catch(err => {
-        console.error("Error loading orders:", err);
-        loadLocalData();
+        loadSupabaseOrLocalData();
     });
 }
 
@@ -468,8 +620,8 @@ function renderAppointments(bookings) {
         const formattedDate = new Date(apt.date).toLocaleDateString('en-US', {
             weekday: 'short', year: 'numeric', month: 'short', day: 'numeric'
         });
-        const statusClass = apt.status.toLowerCase();
-        const isCancelled = apt.status.toLowerCase() === 'cancelled';
+        const statusClass = apt.status ? apt.status.toLowerCase() : 'confirmed';
+        const isCancelled = statusClass === 'cancelled';
         const cancelBtnHtml = isCancelled ? '' : `<button class="cancel-apt-btn" onclick="cancelAppointment('${apt.id}')">Cancel</button>`;
 
         html += `
@@ -503,15 +655,27 @@ function cancelAppointment(id) {
         if (index > -1) {
             localBookings[index].status = 'Cancelled';
             localStorage.setItem('pharmacare_bookings', JSON.stringify(localBookings));
-            alert("Appointment cancelled successfully (Local offline mode).");
+            alert("Appointment cancelled successfully.");
             loadDashboardData();
         } else {
-            alert("Failed to find appointment locally.");
+            alert("Failed to find appointment.");
         }
     };
 
-    if (token && token.startsWith('mock-token-')) {
+    const cancelWithSupabaseOrLocal = async () => {
+        if (window.SupabaseService) {
+            const success = await window.SupabaseService.cancelBooking(id);
+            if (success) {
+                alert("Appointment cancelled successfully in Supabase.");
+                loadDashboardData();
+                return;
+            }
+        }
         cancelLocally();
+    };
+
+    if (token && (token.startsWith('mock-token-') || token.startsWith('supabase-token-'))) {
+        cancelWithSupabaseOrLocal();
         return;
     }
 
@@ -524,7 +688,7 @@ function cancelAppointment(id) {
     })
     .then(res => {
         if (res.status === 404 || res.status === 502 || res.status === 503) {
-            cancelLocally();
+            cancelWithSupabaseOrLocal();
             return null;
         }
         return res.json().then(data => ({ status: res.status, data }));
@@ -538,7 +702,7 @@ function cancelAppointment(id) {
         loadDashboardData();
     })
     .catch(err => {
-        cancelLocally();
+        cancelWithSupabaseOrLocal();
     });
 }
 

@@ -1,38 +1,58 @@
-const db = require('../config/db');
+const { supabase } = require('../config/db');
 
 const Booking = {
     // Create an appointment booking
     create: (bookingData, callback) => {
         const { user_id, patient_name, phone, email, date, doctor, time_slot } = bookingData;
-        db.run(
-            `INSERT INTO bookings (user_id, patient_name, phone, email, date, doctor, time_slot) 
-             VALUES (?, ?, ?, ?, ?, ?, ?)`,
-            [user_id, patient_name, phone, email || '', date, doctor, time_slot],
-            function(err) {
-                callback(err, this ? this.lastID : null);
-            }
-        );
+        supabase
+            .from('bookings')
+            .insert([{
+                user_id: user_id || null,
+                patient_name,
+                phone,
+                email: email || '',
+                date,
+                doctor,
+                time_slot,
+                status: 'confirmed'
+            }])
+            .select('id')
+            .single()
+            .then(({ data, error }) => {
+                callback(error, data ? data.id : null);
+            })
+            .catch(err => callback(err, null));
     },
 
     // Retrieve appointments for a specific user ID
     findByUserId: (userId, callback) => {
-        db.all(
-            'SELECT * FROM bookings WHERE user_id = ? ORDER BY date DESC, created_at DESC',
-            [userId],
-            callback
-        );
+        supabase
+            .from('bookings')
+            .select('*')
+            .eq('user_id', userId)
+            .order('date', { ascending: false })
+            .order('created_at', { ascending: false })
+            .then(({ data, error }) => {
+                callback(error, data || []);
+            })
+            .catch(err => callback(err, []));
     },
 
     // Update appointment booking status to 'Cancelled'
     cancel: (id, userId, callback) => {
-        db.run(
-            `UPDATE bookings SET status = 'Cancelled' WHERE id = ? AND user_id = ?`,
-            [id, userId],
-            function(err) {
-                callback(err, this ? this.changes : 0);
-            }
-        );
+        supabase
+            .from('bookings')
+            .update({ status: 'Cancelled' })
+            .eq('id', id)
+            .eq('user_id', userId)
+            .select('id')
+            .then(({ data, error }) => {
+                const count = data ? (Array.isArray(data) ? data.length : 1) : 0;
+                callback(error, count);
+            })
+            .catch(err => callback(err, 0));
     }
 };
 
 module.exports = Booking;
+
